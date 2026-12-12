@@ -1,5 +1,6 @@
 import { goals, settings, validateProfile, chooseGoal, buildPlan, meals, food } from './planner.mjs';
 import { ANGLES, getPreview, setPreview, removePreview, clearPreviews, reviewPreview } from './photos.mjs';
+import { disposePoseEngine, formCueCodes, addFormCues } from './pose.mjs';
 
 const get = id => document.getElementById(id);
 const storageKey = 'ibra-fit-coach-v01';
@@ -12,6 +13,8 @@ let proposal = null;
 const reviews = new Map();
 const checking = new Map();
 let applying = false;
+let sessionCues = [];
+let sessionVersion = 0;
 
 function safe(value) {
   return String(value).replace(/[&<>"']/g, x => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[x]));
@@ -53,15 +56,26 @@ function hideProposal() {
 async function apply(profile, goal) {
   if (applying) return;
   applying = true;
+  const started = sessionVersion;
+  const submit = get('submit-plan');
+  submit.disabled = true;
   hideProposal();
-  const reviewsInProgress = [...checking.values()];
-  if (reviewsInProgress.length) await Promise.allSettled(reviewsInProgress);
-  const same = JSON.stringify(profile) === JSON.stringify(state.profile) && goal === state.goal;
-  state = { profile, goal, done: same ? state.done : [] };
-  save();
-  render();
-  get('plan-title').focus();
-  applying = false;
+  try {
+    const reviewsInProgress = [...checking.values()];
+    get('applying-note').hidden = !reviewsInProgress.length;
+    if (reviewsInProgress.length) await Promise.allSettled(reviewsInProgress);
+    if (sessionVersion !== started) return;
+    const same = JSON.stringify(profile) === JSON.stringify(state.profile) && goal === state.goal;
+    sessionCues = formCueCodes(Object.fromEntries([...reviews].map(([angle, review]) => [angle, review.pose])));
+    state = { profile, goal, done: same ? state.done : [] };
+    save();
+    render();
+    get('plan-title').focus();
+  } finally {
+    get('applying-note').hidden = true;
+    submit.disabled = false;
+    applying = false;
+  }
 }
 
 function dayView(day, index) {
@@ -69,7 +83,8 @@ function dayView(day, index) {
   const details = day.moves ? `<details><summary>عرض التمارين (${day.moves.length})</summary><ol class="moves">${day.moves.map(
     ({ name, cue, sets, reps }) => `<li><b>${safe(name)}</b> <bdi>${sets} × ${reps}</bdi><small>${safe(cue)}</small></li>`
   ).join('')}</ol></details>` : '';
-  return `<article class="day ${day.kind}"><span class="day-num">اليوم ${index + 1}</span><h4>${safe(day.title)}</h4><p>${safe(day.intro)}</p>${details}
+  const cues = day.cues?.length ? `<div class="form-cues">${day.cues.map(cue => `<p><b>${safe(cue.title)}.</b> ${safe(cue.text)}</p>`).join('')}</div>` : '';
+  return `<article class="day ${day.kind}"><span class="day-num">اليوم ${index + 1}</span><h4>${safe(day.title)}</h4><p>${safe(day.intro)}</p>${cues}${details}
   ${day.kind === 'rest' ? '' : `<label class="done"><input type="checkbox" data-day="${index}" ${done ? 'checked' : ''}> أنجزت اليوم ${index + 1}</label>`}</article>`;
 }
 
@@ -85,7 +100,7 @@ function render() {
     get('food-empty').hidden = false;
     return;
   }
-  const plan = buildPlan(state.profile, state.goal);
+  const plan = addFormCues(buildPlan(state.profile, state.goal), sessionCues);
   get('plan-output').hidden = false;
   renderPhotoSummary();
   get('plan-title').textContent = goals[plan.goal];
@@ -150,17 +165,29 @@ function showTab(id, moveFocus = false) {
 document.querySelector('.tabs').addEventListener('click', e => {
   if (e.target.matches('[data-tab]')) showTab(e.target.dataset.tab);
 });
+get('open-photo-check').addEventListener('click', () => showTab('photos', true));
+get('return-to-workout').addEventListener('click', () => showTab('workout', true));
 get('nutrition').addEventListener('click', e => {
   if (e.target.matches('[data-open]')) showTab(e.target.dataset.open, true);
 });
 
 function photoStatus(message) { get('photo-status').textContent = message; }
 
+const poseNotes = {
+  observed: 'ظهرت نقاط الوقفة بالصورة.',
+  'not-seen': 'الوقفة مو واضحة. جرّب صورة لشخص واحد والجسم كامل.',
+  multiple: 'ظهر أكثر من شخص. جرّب صورة إلك وحدك.',
+  incomplete: 'بعض نقاط الوقفة مو واضحة؛ خلي الكتف والحوض والرجلين داخل الإطار.',
+  angle: 'هاي اللقطة مو واضحة لهالاتجاه أو الوقفة متغيّرة؛ جرّب تعيدها.',
+  'too-small': 'الصورة أصغر من المطلوب حتى نقرأ الوقفة.',
+  unavailable: 'تحليل الوقفة ما اشتغل على هالجهاز أو النسخة. تگدر تكمل بدون صور.',
+};
 function photoNote(key) {
-  if (checking.has(key)) return 'جاري فحص الجودة…';
+  if (checking.has(key)) return 'جاري تحليل الصورة على جهازك…';
   const review = reviews.get(key);
-  if (!review?.reviewed) return 'المعاينة موجودة، فحص الجودة ما اشتغل بهاي الصورة.';
-  return review.flags.length ? review.flags.join(' · ') : 'الإضاءة والأبعاد مناسبة للمعاينة.';
+  if (!review?.reviewed) return poseNotes.unavailable;
+  const notes = [poseNotes[review.pose?.status] ?? poseNotes.unavailable, ...review.flags];
+  return notes.join(' · ');
 }
 
 function renderPhotoSummary() {
@@ -168,10 +195,13 @@ function renderPhotoSummary() {
   const selected = Object.entries(ANGLES).filter(([key]) => getPreview(key));
   box.hidden = !selected.length;
   if (!selected.length) { box.replaceChildren(); return; }
-  const ready = selected.filter(([key]) => reviews.get(key)?.reviewed && !reviews.get(key).flags.length).length;
-  box.innerHTML = `<h4>فحص الصور على جهازك</h4><p>${selected.length} من 4 صور معروضة · ${ready} مناسبة للمعاينة.</p>
+  const ready = selected.filter(([key]) => reviews.get(key)?.pose?.status === 'observed').length;
+  const summary = sessionCues.length
+    ? 'ضفنا تهيئة للحركة بأيام المقاومة بالاعتماد على الإشارات المتفقة من الصور المتقابلة.'
+    : 'إذا ما توفرت صورتين متقابلتين بإشارات متفقة، الكورس يبقى على بياناتك بدون توصية من الصور.';
+  box.innerHTML = `<h4>فحص الصور على جهازك</h4><p>${selected.length} من 4 صور معروضة · رصدنا نقاط الوقفة في ${ready}.</p>
     <ul>${selected.map(([key,name]) => `<li><b>${safe(name)}:</b> ${safe(photoNote(key))}</li>`).join('')}</ul>
-    <p class="hint">الفحص لجودة اللقطة فقط. التمارين والغذاء حسب هدفك وبياناتك، مو شكل جسمك بالصورة.</p>
+    <p class="hint">${safe(summary)} الخطة الغذائية، أيام التدريب والمقاومة مو تشخيص من الصور.</p>
     <button type="button" class="danger" id="clear-keep-course">احذف الصور وخلي الكورس</button>`;
 }
 
@@ -194,12 +224,18 @@ function wipeAngle(key) {
   removePreview(key);
   checking.delete(key);
   reviews.delete(key);
+  if (!Object.keys(ANGLES).some(angle => getPreview(angle))) disposePoseEngine();
 }
 
-function wipeAll() {
+function wipeAll(keepCourseCues = false) {
   clearPreviews();
   checking.clear();
   reviews.clear();
+  disposePoseEngine();
+  if (!keepCourseCues) {
+    sessionVersion++;
+    sessionCues = [];
+  }
 }
 
 get('gallery').addEventListener('change', e => {
@@ -215,7 +251,7 @@ get('gallery').addEventListener('change', e => {
     return;
   }
   reviews.delete(key);
-  const work = reviewPreview(preview).then(result => {
+  const work = reviewPreview(preview, key, () => getPreview(key) === preview).then(result => {
     if (getPreview(key) !== preview) return;
     checking.delete(key);
     reviews.set(key, result);
@@ -228,7 +264,7 @@ get('gallery').addEventListener('change', e => {
     photoStatus('متصفحك ما گدر يعرض هاي الصورة، جرّب نسخة JPG.');
   });
   checking.set(key, work);
-  photoStatus('نفحص جودة الصورة على جهازك فقط…');
+  photoStatus('نحلّل الوقفة وجودة الصورة على جهازك فقط…');
   renderPhotos();
 });
 get('gallery').addEventListener('click', e => {
@@ -239,12 +275,13 @@ get('gallery').addEventListener('click', e => {
 });
 get('clear-photos').addEventListener('click', () => {
   wipeAll();
+  render();
   renderPhotos();
   photoStatus('انمسحت كل المعاينات.');
 });
 get('photo-summary').addEventListener('click', e => {
   if (!e.target.matches('#clear-keep-course')) return;
-  wipeAll();
+  wipeAll(true);
   renderPhotos();
   get('plan-title').focus();
   photoStatus('انمسحت المعاينات، الكورس بقى.');
@@ -253,10 +290,12 @@ window.addEventListener('pagehide', () => {
   wipeAll();
   get('gallery').replaceChildren();
   photoStatus('');
-  renderPhotoSummary();
+  render();
 });
 window.addEventListener('pageshow', e => {
-  if (e.persisted && !get('photos').hidden) renderPhotos();
+  if (!e.persisted) return;
+  render();
+  if (!get('photos').hidden) renderPhotos();
 });
 
 let installEvent;

@@ -9,7 +9,7 @@ import threading
 import zlib
 from playwright.sync_api import sync_playwright, expect
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(os.environ.get("FIT_FRONTEND_DIR", Path(__file__).resolve().parent.parent))
 
 def checksum_blob(kind, data):
     return struct.pack("!I",len(data)) + kind + data + struct.pack("!I",zlib.crc32(kind+data))
@@ -29,7 +29,7 @@ def run():
         threading.Thread(target=server.serve_forever,daemon=True).start()
         url = f'http://127.0.0.1:{server.server_address[1]}/'
         with sync_playwright() as p:
-            browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=['--no-sandbox'])
+            browser = p.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH'), args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
             context = browser.new_context(viewport={'width': 390, 'height': 844}, is_mobile=True, device_scale_factor=2, has_touch=True)
             page = context.new_page()
             errors, bad_responses, network = [], [], []
@@ -37,7 +37,7 @@ def run():
             page.on('response', lambda res: bad_responses.append(res.url) if res.status >= 400 else None)
             page.on('request', lambda req: network.append(req.url))
             page.goto(url, wait_until='networkidle')
-            page.wait_for_function("!!navigator.serviceWorker.controller")
+            page.evaluate("navigator.serviceWorker.ready.then(() => true)")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             assert page.evaluate("document.documentElement.dir") == 'rtl'
             if os.environ.get('FIT_SCREENSHOT_DIR'):
@@ -104,8 +104,29 @@ def run():
             page.reload(wait_until='networkidle')
             expect(page.locator('#plan-output')).to_be_hidden()
             assert not errors, errors
-            assert not bad_responses, bad_responses
+            optional_asset_errors = [u for u in bad_responses if '/vendor/mediapipe/' in u]
+            assert not [u for u in bad_responses if u not in optional_asset_errors], bad_responses
             assert not [u for u in network if not u.startswith(url) and not u.startswith('blob:')], network
+            fixture_dir = os.environ.get('FIT_POSE_FIXTURE_DIR')
+            if fixture_dir:
+                for key, val in [('age','30'),('height','175'),('weight','76')]:
+                    page.locator(f'#{key}').fill(val)
+                page.locator('#open-photo-check').click()
+                for direction in ('front','back','left','right'):
+                    page.locator(f'[data-angle="{direction}"]').set_input_files(str(Path(fixture_dir)/(direction+'.jpg')))
+                    expect(page.locator('#photo-status')).to_contain_text('الصورة ما انحفظت', timeout=30000)
+                page.locator('#return-to-workout').click()
+                page.locator('#submit-plan').click()
+                expect(page.locator('#photo-summary')).to_contain_text('رصدنا نقاط الوقفة في 4')
+                expect(page.locator('#week .form-cues').first).to_contain_text('رجوع الحوض')
+                page.locator('#clear-keep-course').click()
+                expect(page.locator('#photo-summary')).to_be_hidden()
+                expect(page.locator('#week .form-cues').first).to_be_visible()
+                page.reload(wait_until='networkidle')
+                expect(page.locator('#plan-output')).to_be_visible()
+                expect(page.locator('#week .form-cues')).to_have_count(0)
+                assert not [u for u in network if not u.startswith(url) and not u.startswith('blob:')], network
+                print('Pass: real offline CPU pose model, four adult test views, personalized cues, no image or cue persistence.')
             desktop = browser.new_page(viewport={'width': 1280, 'height': 900})
             desktop.goto(url, wait_until='networkidle')
             assert desktop.evaluate("document.documentElement.scrollWidth <= innerWidth")

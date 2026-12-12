@@ -1,0 +1,9 @@
+*.zip
+*.syso
+out/
+.tool/
+.gocache/
+.gopath/
+.inspect-*/
+.preview-frontend/
+go-releases.json

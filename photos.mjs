@@ -1,3 +1,5 @@
+import { detectPose } from './pose.mjs';
+
 export const ANGLES = { front: 'قدّام', back: 'ورا', left: 'الجانب الأيسر', right: 'الجانب الأيمن' };
 const urls = new Map();
 const allowed = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif']);
@@ -43,7 +45,7 @@ export function assessSample(width, height, rgba) {
   return flags;
 }
 
-export async function reviewPreview(url) {
+export async function reviewPreview(url, angle, isCurrent = () => true) {
   const img = new Image();
   img.src = url;
   await img.decode();
@@ -54,15 +56,36 @@ export async function reviewPreview(url) {
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) return { flags: [], reviewed: false };
+  if (!context) return { flags: [], reviewed: false, pose: { status: 'unavailable' } };
   try {
     context.fillStyle = '#808080';
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.drawImage(img, 0, 0, canvas.width, canvas.height);
     const sample = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    return { flags: assessSample(width, height, sample), reviewed: true };
+    const flags = assessSample(width, height, sample);
+    let pose = { status: 'too-small' };
+    if (width >= 180 && height >= 250 && isCurrent()) {
+      const frame = document.createElement('canvas');
+      const limit = Math.min(1, 720 / Math.max(width, height));
+      frame.width = Math.max(1, Math.round(width * limit));
+      frame.height = Math.max(1, Math.round(height * limit));
+      try {
+        const pixels = frame.getContext('2d');
+        if (!pixels) throw new Error('Canvas unavailable.');
+        pixels.fillStyle = '#808080';
+        pixels.fillRect(0, 0, frame.width, frame.height);
+        pixels.drawImage(img, 0, 0, frame.width, frame.height);
+        pose = await detectPose(frame, angle, isCurrent);
+      } catch {
+        pose = { status: 'unavailable' };
+      } finally {
+        frame.getContext('2d')?.clearRect(0, 0, frame.width, frame.height);
+        frame.width = frame.height = 0;
+      }
+    }
+    return { flags, reviewed: true, pose };
   } catch {
-    return { flags: [], reviewed: false };
+    return { flags: [], reviewed: false, pose: { status: 'unavailable' } };
   } finally {
     context.clearRect(0, 0, canvas.width, canvas.height);
     canvas.width = canvas.height = 0;

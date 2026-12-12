@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#101014">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; img-src 'self' blob:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="description" content="مدرّب تمارين وتغذية عربي بخطة أسبوعية ومعاينة صور مؤقتة.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <link rel="manifest" href="./manifest.webmanifest">
@@ -20,7 +20,7 @@
         <span class="appmark" aria-hidden="true"></span>
         <span dir="ltr"><strong>IBRA <b>FIT</b></strong><small>COACH</small></span>
       </a>
-      <span class="version" dir="ltr">V0.1</span>
+      <span class="version" dir="ltr">V0.2</span>
     </header>
     <main id="top">
       <section class="hero" aria-labelledby="welcome">
@@ -36,7 +36,7 @@
       <nav class="tabs" aria-label="أقسام التطبيق">
         <button data-tab="workout" type="button" aria-controls="workout" aria-pressed="true">التمرين</button>
         <button data-tab="nutrition" type="button" aria-controls="nutrition" aria-pressed="false">الغذاء</button>
-        <button data-tab="photos" type="button" aria-controls="photos" aria-pressed="false">معاينة الصور</button>
+        <button data-tab="photos" type="button" aria-controls="photos" aria-pressed="false">تحليل الصور</button>
       </nav>
 
       <section id="workout" class="panel" aria-labelledby="workout-heading">
@@ -56,7 +56,9 @@
             <label id="priority-wrap" for="priority" hidden>شنو أهم شي إلك؟ <select id="priority" name="priority"><option value="">اختار الأولوية</option><option value="strength">أقوّي جسمي وأبني عضل</option><option value="size">أزيد الحجم والوزن تدريجياً</option><option value="less">أخفّف وزني تدريجياً</option><option value="unsure">بعدني مو متأكد</option></select></label>
           </div>
           <p class="hint">للبالغين فقط، مو وصفة طبية. إذا عندك إصابة أو حالة صحية أو حمل، استشر مختص قبل تبديل تدريبك أو أكلك.</p>
-          <button id="submit-plan" class="primary" type="submit">طلّع كورسي</button>
+          <div class="plan-actions"><button id="submit-plan" class="primary" type="submit">طلّع كورسي</button>
+          <button id="open-photo-check" type="button" class="plain">اختياري: حلّل صورك</button></div>
+          <p id="applying-note" class="hint" role="status" hidden>جاري إكمال الفحص المحلي، وبعدها يطلع الكورس…</p>
           <p class="feedback error" id="form-error" role="alert" hidden></p>
         </form>
         <div class="suggestion" id="suggestion" hidden>
@@ -81,11 +83,12 @@
       </section>
 
       <section id="photos" class="panel" aria-labelledby="photos-heading" hidden>
-        <div class="panel-head"><div><p class="eyebrow">03 / المتابعة</p><h2 id="photos-heading">معاينة الصور</h2></div><span class="muted">اختيارية · لهذه الجلسة فقط</span></div>
-        <p class="hint">اختار صورة من قدّام وورا والجانبين إذا تحب تفحص جودتها. التطبيق يشوف الإضاءة والأبعاد محلياً، مو نسبة الدهون أو شكل الجسم. ما يحفظ الصور حتى على جهازك ولا يرفعها. تگدر تكمل بدونها.</p>
+        <div class="panel-head"><div><p class="eyebrow">03 / المتابعة</p><h2 id="photos-heading">تحليل الصور</h2></div><span class="muted">اختيارية · لهذه الجلسة فقط</span></div>
+        <p class="hint">إذا تحب: اختار أربع صور بملابس رياضة، قدّام وورا والجانبين، والكاميرا ثابتة والجسم كامل بالإطار. التطبيق يقرأ نقاط الوقفة على جهازك حتى يقترح تهيئة للحركة قبل التمرين. ما يحفظ الصور أو يرفعها، وما يقيس الدهون أو يشخّص حالة. تگدر تكمل بدونها.</p>
         <div id="gallery" class="photo-grid"></div>
         <p id="photo-status" class="hint" role="status"></p>
-        <button type="button" class="danger" id="clear-photos" disabled>امسح كل المعاينات</button>
+        <div class="plan-actions"><button type="button" class="primary" id="return-to-workout">ارجع للكورس</button>
+        <button type="button" class="danger" id="clear-photos" disabled>امسح كل المعاينات</button></div>
         <p class="hint">المعاينة تروح إذا سكّرت الصفحة أو حدّثتها، وما تمسح الصور الأصلية من معرضك.</p>
       </section>
 

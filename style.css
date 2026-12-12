@@ -135,3 +135,7 @@ dialog::backdrop { background: #000b; }
 .photo-summary h4, .photo-summary p { margin: 0 0 7px; }
 .photo-summary ul { margin: 5px 0 8px; padding-inline-start: 18px; color: var(--muted); }
 .photo-card figcaption { margin-block: 3px 9px; }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.form-cues { padding: 8px 12px; margin: 8px 0; background: #291c26; border-inline-start: 3px solid var(--accent); border-radius: 7px; }
+.form-cues p { margin: 6px 0; }
+.form-cues b { color: var(--cream); }

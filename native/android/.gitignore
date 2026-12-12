@@ -1,0 +1,8 @@
+/tooling/
+/work.*/
+/out/
+/signing/
+/baseline/
+/baseline.zip
+*.jks
+*.keystore
