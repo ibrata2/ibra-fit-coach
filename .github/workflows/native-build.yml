@@ -1,10 +1,35 @@
 name: Build IBRA FIT COACH native apps
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'native/ios/**'
+      - 'scripts/stage-frontend.mjs'
+      - '.github/workflows/native-build.yml'
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  ready:
-    runs-on: ubuntu-latest
+  ios:
+    name: Compile the iPhone target
+    runs-on: macos-15
+    timeout-minutes: 20
     steps:
-      - run: echo 'Native build setup is in progress; this run does not produce packages.'
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Stage the local web engine and verified model assets
+        run: node scripts/stage-frontend.mjs "$RUNNER_TEMP/fit-web"
+      - name: Build the unsigned iPhone package
+        run: bash native/ios/scripts/build-ipa.sh "$RUNNER_TEMP/fit-web" "$RUNNER_TEMP/fit-ios" unsigned
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IBRA-FIT-COACH-iOS-UNSIGNED-SMOKE
+          path: |
+            ${{ runner.temp }}/fit-ios/IBRA-FIT-COACH-iOS-UNSIGNED.ipa
+            ${{ runner.temp }}/fit-ios/IBRA-FIT-COACH-iOS-UNSIGNED.ipa.sha256
+          if-no-files-found: error
+          retention-days: 7
