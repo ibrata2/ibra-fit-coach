@@ -1,0 +1,10 @@
+name: Build IBRA FIT COACH native apps
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ready:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo 'Native build setup is in progress; this run does not produce packages.'
